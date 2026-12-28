@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tarjeta de presentación con realidad aumentada</title>
+
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    :root {
+      --azul: #087cff;
+      --esquina: 35px;
+      --grosor: 3px;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font-family: Arial, Helvetica, sans-serif;
+      color: white;
+      background: #000;
+    }
+
+    #ar-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .page-header, .page-footer {
+      position: fixed;
+      left: 0;
+      width: 100%;
+      z-index: 20;
+      text-align: center;
+      background: rgba(0, 0, 0, .65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 10px 12px;
+    }
+
+    .page-header {
+      top: 0;
+      border-bottom: 1px solid rgba(255,255,255,.15);
+    }
+
+    .page-header h1 {
+      margin: 0;
+      font-size: clamp(17px, 3vw, 23px);
+      text-shadow: 0 0 8px rgba(0,136,255,.7);
+    }
+
+    .page-header p {
+      margin: 4px 0 0;
+      font-size: 12px;
+    }
+
+    .page-footer {
+      bottom: 0;
+      border-top: 1px solid rgba(255,255,255,.15);
+      font-size: 13px;
+    }
+
+    .page-footer a {
+      display: inline-block;
+      margin: 0 10px;
+      color: #5bcaff;
+      text-decoration: none;
+    }
+
+    .page-footer a:hover { color: white; }
+
+    .controls-container {
+      position: fixed;
+      z-index: 25;
+      top: 88px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      width: max-content;
+      max-width: calc(100% - 20px);
+    }
+
+    .control-button {
+      padding: 10px 14px;
+      border: 1px solid rgba(255,255,255,.25);
+      border-radius: 8px;
+      color: white;
+      background: rgba(0,0,0,.7);
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .control-button:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    .ui-custom-tracking-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      background: rgba(0,0,0,.12);
+      opacity: 1;
+      transition: opacity .5s ease;
+    }
+
+    .ui-custom-tracking-overlay.hidden {
+      opacity: 0;
+    }
+
+    .ui-tracking-square {
+      position: relative;
+      width: min(65vw, 270px);
+      height: min(65vw, 270px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      border: var(--grosor) solid transparent;
+    }
+
+    .ui-tracking-square::before,
+    .ui-tracking-square::after,
+    .ui-tracking-square span::before,
+    .ui-tracking-square span::after {
+      content: "";
+      position: absolute;
+      width: var(--esquina);
+      height: var(--esquina);
+      border-color: var(--azul);
+      border-style: solid;
+      filter: drop-shadow(0 0 6px var(--azul));
+      animation: brillo 2s infinite ease-in-out;
+    }
+
+    .ui-tracking-square::before {
+      top: 0; left: 0;
+      border-width: var(--grosor) 0 0 var(--grosor);
+    }
+
+    .ui-tracking-square::after {
+      top: 0; right: 0;
+      border-width: var(--grosor) var(--grosor) 0 0;
+    }
+
+    .ui-tracking-square span::before {
+      bottom: 0; left: 0;
+      border-width: 0 0 var(--grosor) var(--grosor);
+    }
+
+    .ui-tracking-square span::after {
+      right: 0; bottom: 0;
+      border-width: 0 var(--grosor) var(--grosor) 0;
+    }
+
+    .scanning-image {
+      width: 58%;
+      max-height: 65%;
+      object-fit: contain;
+    }
+
+    .scanning-message {
+      padding: 7px 12px;
+      border-radius: 20px;
+      background: rgba(0,0,0,.7);
+      font-size: 14px;
+      text-align: center;
+    }
+
+    .ui-scan-line {
+      position: absolute;
+      left: 8%;
+      top: 0;
+      width: 84%;
+      height: 2px;
+      background: var(--azul);
+      box-shadow: 0 0 10px var(--azul);
+      animation: escanear 2.5s infinite ease-in-out;
+    }
+
+    @keyframes escanear {
+      0%, 100% { top: 5%; }
+      50% { top: 95%; }
+    }
+
+    @keyframes brillo {
+      0%, 100% { filter: drop-shadow(0 0 3px var(--azul)); }
+      50% { filter: drop-shadow(0 0 10px var(--azul)); }
+    }
+
+    .mindar-ui-overlay, .mindar-ui-loading, .mindar-ui- scanning,
+    .a-enter-vr-button {
+      display: none !important;
+    }
+
+    a-scene {
+      position: fixed !important;
+      inset: 0;
+      z-index: 1;
+    }
+
+    @media (max-width: 420px) {
+      .page-footer a { margin: 0 6px; font-size: 12px; }
+      .controls-container { top: 82px; }
+      .control-button { padding: 9px 11px; font-size: 13px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="ar-wrapper">
+    <header class="page-header">
+      <h1>Tarjeta de Presentación en Realidad Aumentada</h1>
+      <p>AR Business Card</p>
+    </header>
+
+    <div class="controls-container">
+      <button id="playPauseBtn" class="control-button" disabled>Reproducir</button>
+      <button id="muteUnmuteBtn" class="control-button" disabled>Activar sonido</button>
+    </div>
+
+    <div id="ui-custom-tracking-overlay" class="ui-custom-tracking-overlay">
+      <div class="ui-tracking-square">
+        <img src="./Bienvenida.png" alt="Imagen de referencia" class="scanning-image">
+        <div class="scanning-message">Apunta la cámara hacia la imagen</div>
+        <div class="ui-scan-line"></div>
+        <span></span>
+      </div>
+    </div>
+
+    <a-scene
+      id="arScene"
+      mindar-image="imageTargetSrc: ./target.mind; autoStart: true; maxTrack: 1;"
+      color-space="sRGB"
+      renderer="colorManagement: true; physicallyCorrectLights: true"
+      vr-mode-ui="enabled: false"
+      device-orientation-permission-ui="enabled: false"
+      embedded
+      loading-screen="enabled: false">
+
+      <a-assets timeout="20000">
+        <video
+          id="miVideo"
+          src="./video.mp4"
+          preload="auto"
+          loop
+          muted
+          playsinline
+          webkit-playsinline
+          crossorigin="anonymous">
+        </video>
+        <img id="imagenSuperior" src="./imagen_superior.png">
+        <img id="logo" src="./logo.png">
+        <img id="iconoFacebook" src="./facebook.png">
+        <img id="iconoTikTok" src="./tiktok.png">
+        <img id="iconoWhatsApp" src="./whatsapp.png">
+        <img id="iconoYouTube" src="./youtube.png">
+      </a-assets>
+
+      <a-camera
+        position="0 0 0"
+        look-controls="enabled: false"
+        cursor="rayOrigin: mouse; fuse: false"
+        raycaster="objects: .clickable">
+      </a-camera>
+
+      <a-entity id="target" mindar-image-target="targetIndex: 0">
+        <!-- Imagen decorativa superior -->
+        <a-image
+          src="#imagenSuperior"
+          position="0 0.72 0"
+          width="1.2"
+          height="0.30">
+        </a-image>
+
+        <!-- Logo -->
+        <a-image
+          src="#logo"
+          position="0 0.48 0.01"
+          width="0.20"
+          height="0.20">
+        </a-image>
+
+        <!-- Video principal -->
+        <a-video
+          id="videoPlane"
+          src="#miVideo"
+          position="0 0 0"
+          width="1.2"
+          height="0.675">
+        </a-video>
+
+        <!-- Botones de redes sociales -->
+        <a-image id="facebookBtn" class="clickable"
+          src="#iconoFacebook" position="-0.45 -0.52 0.02"
+          width="0.16" height="0.16"></a-image>
+
+        <a-image id="tiktokBtn" class="clickable"
+          src="#iconoTikTok" position="-0.15 -0.52 0.02"
+          width="0.16" height="0.16"></a-image>
+
+        <a-image id="whatsappBtn" class="clickable"
+          src="#iconoWhatsApp" position="0.15 -0.52 0.02"
+          width="0.16" height="0.16"></a-image>
+
+        <a-image id="youtubeBtn" class="clickable"
+          src="#iconoYouTube" position="0.45 -0.52 0.02"
+          width="0.16" height="0.16"></a-image>
+      </a-entity>
+    </a-scene>
+
+    <footer class="page-footer">
+      <a href="https://blog.realidad-aumentada.com.co/crea-tarjetas-de-presentacion-con-realidad-aumentada/"
+         target="_blank" rel="noopener">Ver tutorial</a>
+      <a href="https://www.youtube.com/@realidadaumentadaempezandodesdecero"
+         target="_blank" rel="noopener">Canal de YouTube</a>
+    </footer>
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const scene = document.querySelector("#arScene");
+      const target = document.querySelector("#target");
+      const video = document.querySelector("#miVideo");
+      const playPauseBtn = document.querySelector("#playPauseBtn");
+      const muteUnmuteBtn = document.querySelector("#muteUnmuteBtn");
+      const overlay = document.querySelector("#ui-custom-tracking-overlay");
+
+      let targetVisible = false;
+
+      // Cambia estas direcciones por los enlaces reales de tus perfiles.
+      const links = {
+        facebookBtn: "https://www.facebook.com/karolina.valladolid.14?locale=es_LA",
+        tiktokBtn: "https://www.tiktok.com/@karlavjtpba?_r=1&_t=ZS-9CaxNDqZbyn",
+        whatsappBtn: "https://wa.me/593961898370",
+        youtubeBtn: "https://www.youtube.com/@carolinavalladolidbravo1831"
+      };
+
+      function actualizarBotones() {
+        playPauseBtn.textContent = video.paused ? "Reproducir" : "Pausar";
+        muteUnmuteBtn.textContent = video.muted ? "Activar sonido" : "Silenciar";
+      }
+
+      playPauseBtn.addEventListener("click", async () => {
+        if (!targetVisible) return;
+
+        if (video.paused) {
+          try {
+            await video.play();
+          } catch (error) {
+            console.error("No se pudo reproducir el video:", error);
+          }
+        } else {
+          video.pause();
+        }
+        actualizarBotones();
+      });
+
+      muteUnmuteBtn.addEventListener("click", () => {
+        if (!targetVisible) return;
+        video.muted = !video.muted;
+        actualizarBotones();
+      });
+
+      target.addEventListener("targetFound", async () => {
+        targetVisible = true;
+        overlay.classList.add("hidden");
+        playPauseBtn.disabled = false;
+        muteUnmuteBtn.disabled = false;
+
+        // Se inicia silenciado porque los navegadores móviles bloquean
+        // normalmente la reproducción automática con sonido.
+        video.muted = true;
+        try {
+          await video.play();
+        } catch (error) {
+          console.warn("El navegador requiere iniciar el video manualmente:", error);
+        }
+        actualizarBotones();
+      });
+
+      target.addEventListener("targetLost", () => {
+        targetVisible = false;
+        video.pause();
+        overlay.classList.remove("hidden");
+        playPauseBtn.disabled = true;
+        muteUnmuteBtn.disabled = true;
+        actualizarBotones();
+      });
+
+      Object.entries(links).forEach(([id, url]) => {
+        const button = document.getElementById(id);
+        if (!button) return;
+
+        button.addEventListener("click", () => {
+          if (!targetVisible) return;
+          window.open(url, "_blank", "noopener,noreferrer");
+        });
+      });
+
+      scene.addEventListener("arReady", () => {
+        console.log("La cámara y MindAR están listos.");
+      });
+
+      scene.addEventListener("arError", (event) => {
+        console.error("Error al iniciar la realidad aumentada:", event);
+        alert("No se pudo iniciar la cámara. Verifica los permisos y que estés usando HTTPS o localhost.");
+      });
+    });
+  </script>
+</body>
+</html>
